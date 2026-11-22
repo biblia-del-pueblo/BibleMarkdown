@@ -28,8 +28,11 @@ namespace BibleMarkdown
             File = file;
             if (!string.IsNullOrEmpty(File))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(File));
-                IO.File.WriteAllText(File, "");
+                lock (this)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(File));
+                    IO.File.WriteAllText(File, "");
+                }
             }
         }
         bool isExtended = false;

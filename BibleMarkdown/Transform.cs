@@ -37,9 +37,11 @@ namespace BibleMarkdown
         public string Language { get; set; } = "default";
         public bool ParagraphVerses { get; set; } = true;
         ISimpleLogger logger;
+        readonly object loggerLock = new();
         public ISimpleLogger Logger {
-            get => logger ??= new ConsoleAndFileLogger(this);
-            set => logger = value;
+            // Created once even when several threads ask at the same time (Parallel.ForEach in the importers): the logger empties its file when it is made.
+            get { lock (loggerLock) return logger ??= new ConsoleAndFileLogger(this); }
+            set { lock (loggerLock) logger = value; }
         }
         public StringBuilder Output = new StringBuilder();
         public void Clear() => Interlocked.Exchange(ref Output, new StringBuilder());

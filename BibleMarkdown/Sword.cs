@@ -368,7 +368,23 @@ public sealed class SwordModule
 
 		for (int testament = 0; testament < 2; testament++) testaments[testament] = Load(dir, testament == 0 ? "ot" : "nt");
 
+		VersificationName = DeclaredVersification(conf.GetValueOrDefault("Versification"));
 		Versification = ResolveVersification(conf.GetValueOrDefault("Versification"));
+	}
+
+	/// <summary>
+	/// The versification that the module declares (Versification in its .conf, KJV when it has none), by the name of the table when it is a known one ("german" is
+	/// "German"), as it is written when it is not. It says how the chapters and verses are numbered. <see cref="Versification"/> is the structure that the module is read
+	/// with, which is not the same when the module does not fit its table, or its versification is not known: it is derived from the module then.
+	/// </summary>
+	public string VersificationName { get; }
+
+	/// <summary>The name of the versification of a module from its .conf (null or empty: KJV, which SWORD uses then).</summary>
+	public static string DeclaredVersification(string? declared)
+	{
+		if (string.IsNullOrWhiteSpace(declared)) return "KJV";
+		var name = declared.Trim();
+		return SwordVersification.Find(name)?.Name ?? name;
 	}
 
 	int EntrySize => compressed ? (wide ? 12 : 10) : (wide ? 8 : 6);

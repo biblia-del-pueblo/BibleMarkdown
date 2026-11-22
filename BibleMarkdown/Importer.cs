@@ -39,6 +39,7 @@ public class Importer: WithTransform
         .FromTXT()
         .FromZefania()
         .FromXmlOther()
+        .FromXmlOther2()
         .FromSWORD()
         .FromESword()
         .FromMySword()
@@ -118,6 +119,103 @@ public class Importer: WithTransform
         LogFile(target);
         return this;
     }
+    /// <summary>
+    /// Writes the versification of a Bible (<see cref="InstallableBook.Versification"/>) into the <see cref="InfoFileName"/> in <paramref name="folder"/>, the folder
+    /// of its books. There is a new file when there is none (it has only this property). In an info.json that is there, only this property is set (under the spelling
+    /// that the file has for it, if it has one) and everything else is kept: the other properties, and their order. The comments of the file, which people may have
+    /// written, cannot be kept: the file is written again. A file that has the versification already is not touched.
+    /// </summary>
+    /// <returns>Whether the file was written.</returns>
+    /// <exception cref="InvalidDataException">The info.json that is there is not valid JSON, or not an object (it is left as it is).</exception>
+    public static bool WriteInfoVersification(string folder, string versification)
+    {
+        const string Property = nameof(InstallableBook.Versification);
+        var file = Path.Combine(folder, InfoFileName);
+        JsonObject info;
+        bool exists = File.Exists(file);
+        if (exists)
+        {
+            // As tolerant as the reading is (JsonOptions): comments and a comma after the last entry.
+            var options = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+            try
+            {
+                info = JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8), documentOptions: options) as JsonObject
+                    ?? throw new InvalidDataException("it is not a JSON object");
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                throw new InvalidDataException($"{file} is not a valid {InfoFileName}: {ex.Message}", ex);
+            }
+        }
+        else info = new JsonObject();
+
+        // The property as the file spells it (names are read in any case), so that it is not there twice.
+        var key = info.Select(pair => pair.Key).FirstOrDefault(name => string.Equals(name, Property, StringComparison.OrdinalIgnoreCase)) ?? Property;
+        if (exists && info[key] is JsonValue current && current.TryGetValue<string>(out var existing) && existing == versification) return false;
+        info[key] = versification;
+
+        Directory.CreateDirectory(folder);
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+        {
+            Indented = true,
+            IndentSize = 4, // as the info.json that are written by hand have it
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // letters are written as letters (see JsonOptions)
+        }))
+        {
+            info.WriteTo(writer);
+        }
+        File.WriteAllBytes(file, stream.ToArray());
+        return true;
+    }
+
+    /// <summary>
+    /// Writes a new <see cref="InfoFileName"/> for a Bible that an import made from a file without module data (Zefania, the other XML formats): its name, language and
+    /// class. An info.json that is there (written by hand, or copied by <see cref="ImportInfo"/>) is never changed. Empty values are left out.
+    /// </summary>
+    void WriteImportedInfo(string? name, string? englishName = null, string? language = null)
+    {
+        var file = Path.Combine(ProjectPath, InfoFileName);
+        if (File.Exists(file)) return;
+        var info = new JsonObject();
+        if (!string.IsNullOrWhiteSpace(name)) info[nameof(InstallableBook.Name)] = name.Trim();
+        if (!string.IsNullOrWhiteSpace(englishName ?? name)) info[nameof(InstallableBook.EnglishName)] = (englishName ?? name)!.Trim();
+        if (!string.IsNullOrWhiteSpace(language)) info[nameof(InstallableBook.Language)] = language.Trim();
+        info[nameof(InstallableBook.Class)] = nameof(InstallableBook.Classes.Bible);
+
+        Directory.CreateDirectory(ProjectPath);
+        File.WriteAllText(file, info.ToJsonString(new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            IndentSize = 4,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        }), new UTF8Encoding(false));
+        LogFile(file);
+    }
+
+    /// <summary>
+    /// Writes booknames.xml in the src folder (same format as the SWORD import): the English names with the OSIS ids, and the names of the file when it has its own
+    /// (<paramref name="local"/>, by book number). An existing file is kept.
+    /// </summary>
+    void WriteImportedBooknames(string? language, IReadOnlyDictionary<int, string>? local)
+    {
+        var file = Path.Combine(SourcePath, "booknames.xml");
+        if (File.Exists(file)) return;
+        var english = SwordVersification.KJV.Books;
+        var numbers = local?.Keys.Where(n => english.Any(b => b.Number == n)).ToHashSet() ?? english.Select(b => b.Number).ToHashSet();
+        var books = english.Where(b => numbers.Contains(b.Number)).ToList();
+        if (books.Count == 0) return;
+
+        var xml = new XElement("BOOKNAMES", new XAttribute("default", local != null ? language ?? "module" : "English"),
+            new XElement("ID", new XAttribute("descr", "English"),
+                books.Select(b => new XElement("BOOK", new XAttribute("bnumber", b.Number), new XAttribute("bshort", b.OsisId), b.Name))));
+        if (local != null)
+            xml.Add(new XElement("ID", new XAttribute("descr", language ?? "module"),
+                books.Select(b => new XElement("BOOK", new XAttribute("bnumber", b.Number), new XAttribute("bshort", Abbreviate(local[b.Number], 3)), local[b.Number]))));
+        xml.Save(file);
+        LogFile(file);
+    }
+
     public Importer ImportBookNames()
     {
         if (Disabled || !Directory.Exists(SourcePath)) return this;
@@ -601,7 +699,7 @@ public class Importer: WithTransform
                     var file = $"{((int)book.Attribute("bnumber")):D2}-{(string)book.Attribute("bname")}.md";
                     var firstchapter = true;
 
-                    foreach (var chapter in book.Elements("CHAPTER"))
+                    foreach (var chapter in book.Elements("CHAPTER").Concat(book.Elements("chapter")))
                     {
                         if (!firstchapter)
                         {
@@ -611,7 +709,7 @@ public class Importer: WithTransform
                         text.Append($"# {((int)chapter.Attribute("cnumber"))}{Environment.NewLine}");
                         var firstverse = true;
 
-                        foreach (var verse in chapter.Elements("VERS"))
+                        foreach (var verse in chapter.Elements("VERS").Concat(chapter.Elements("verse")))
                         {
                             if (!firstverse)
                             {
@@ -629,6 +727,18 @@ public class Importer: WithTransform
                     File.WriteAllText(md, text.ToString());
                     LogFile(md);
                 });
+
+                // info.json and booknames.xml, from the header and the book names of the file
+                var information = root.Element("INFORMATION");
+                string? Info(string element) => information?.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, element, StringComparison.OrdinalIgnoreCase))?.Value;
+                var local = new Dictionary<int, string>();
+                foreach (var book in root.Elements("BIBLEBOOK"))
+                    if ((int?)book.Attribute("bnumber") is int number && (string?)book.Attribute("bname") is { Length: > 0 } bname) local[number] = bname;
+                if (root.Elements("BIBLEBOOK").Any())
+                {
+                    WriteImportedInfo(Info("title") ?? (string?)root.Attribute("biblename"), language: Info("language"));
+                    WriteImportedBooknames(Info("language"), local.Count > 0 ? local : null);
+                }
             }
         }
 
@@ -699,6 +809,86 @@ public class Importer: WithTransform
 
                     booknumber++;
                 }
+
+                if (booknumber > 1)
+                {
+                    var title = (string?)root.Attribute("translation") ?? (string?)root.Attribute("name") ?? Path.GetFileNameWithoutExtension(source);
+                    WriteImportedInfo(title, language: (string?)root.Attribute("language"));
+                    WriteImportedBooknames((string?)root.Attribute("language"),
+                        root.Elements("b").Select((b, i) => (Number: i + 1, Name: (string?)b.Attribute("n")))
+                            .Where(b => !string.IsNullOrWhiteSpace(b.Name)).ToDictionary(b => b.Number, b => b.Name!));
+                }
+            }
+        }
+
+        return this;
+    }
+
+    /// <summary>
+    /// Imports the XML format with the long element names and the numbers as attributes:
+    /// &lt;bible translation="..." info="..."&gt;&lt;testament name="Old"&gt;&lt;book number="1"&gt;&lt;chapter number="1"&gt;&lt;verse number="1"&gt;text&lt;/verse&gt;.
+    /// The books have no name in the file: they are named by their number (1 = Genesis ... 66 = Revelation), in the language of
+    /// booknames.xml if there is one, else in English.
+    /// </summary>
+    public Importer FromXmlOther2()
+    {
+        if (Disabled || !Directory.Exists(SourcePath)) return this;
+
+        foreach (var source in Directory.EnumerateFiles(SourcePath).Where(file => file.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            XElement root;
+            try
+            {
+                using var stream = File.Open(source, FileMode.Open, FileAccess.Read);
+                root = XElement.Load(stream);
+            }
+            catch (System.Xml.XmlException) { continue; }
+
+            if (root.Name != "bible" || root.Element("testament") == null) continue;
+
+            foreach (var book in root.Descendants("book"))
+            {
+                int? number = (int?)book.Attribute("number");
+                if (number == null) continue;
+                Imported = true;
+
+                var known = SwordVersification.KJV.Books.FirstOrDefault(b => b.Number == number);
+                var name = known != null ? SwordBookName(known) : $"Book {number}";
+                name = string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+
+                var text = new StringBuilder();
+                var firstchapter = true;
+                foreach (var chapter in book.Elements("chapter"))
+                {
+                    if (!firstchapter) { text.AppendLine(""); text.AppendLine(); }
+                    firstchapter = false;
+                    text.Append($"# {(int)chapter.Attribute("number")}{Environment.NewLine}");
+
+                    var firstverse = true;
+                    foreach (var verse in chapter.Elements("verse"))
+                    {
+                        if (!firstverse)
+                        {
+                            if (EachVerseOnNewLine) text.AppendLine();
+                            else text.Append(" ");
+                        }
+                        firstverse = false;
+                        var n = (int)verse.Attribute("number");
+                        text.Append(ParagraphVerses ? $"@{n} " : $"^{n}^ ");
+                        text.Append(verse.Value.Trim());
+                    }
+                }
+
+                var md = Path.Combine(ProjectPath, $"{number:D2}-{name}.md");
+                File.WriteAllText(md, text.ToString());
+                LogFile(md);
+            }
+
+            if (Imported)
+            {
+                // the file has only book numbers: booknames.xml gets the English names, the language is not in the file
+                WriteImportedInfo((string?)root.Attribute("translation") ?? Path.GetFileNameWithoutExtension(source), language: (string?)root.Attribute("language"));
+                WriteImportedBooknames(null, null);
             }
         }
 
@@ -750,6 +940,7 @@ public class Importer: WithTransform
             var localNames = importBooknames ? SwordBookNames(module, versification) : null;
             if (localNames != null) WriteSwordBooknames(module, versification, localNames, SourcePath);
 
+            bool booksWritten = false;
             foreach (var book in versification.Books)
             {
                 if (!module.Has(book.NewTestament)) continue;
@@ -786,7 +977,23 @@ public class Importer: WithTransform
                 var md = Path.Combine(ProjectPath, $"{book.Number:D2}-{name}.md");
                 File.WriteAllText(md, Regex.Replace(text.ToString(), @"\r?\n", nl));
                 Imported = true;
+                booksWritten = true;
                 LogFile(md);
+            }
+
+            // The versification that the module declares goes into the info.json of the Bible (see InstallableBook.Versification), next to its books: how it numbers its
+            // chapters and verses is what tells where it differs from another Bible. Not the structure that it was read with, which is derived from the module when the
+            // module does not fit its table. An info.json that is not valid is left as it is: the books are imported, only this is not written.
+            if (booksWritten)
+            {
+                try
+                {
+                    if (WriteInfoVersification(ProjectPath, module.VersificationName)) LogFile(Path.Combine(ProjectPath, InfoFileName));
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    Log($"The versification {module.VersificationName} was not written to {InfoFileName}: {ex.Message}");
+                }
             }
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or IOException)

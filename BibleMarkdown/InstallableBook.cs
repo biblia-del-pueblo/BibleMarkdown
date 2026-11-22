@@ -57,6 +57,14 @@ public class InstallableBook
     }
     public string? Image { get; set; }
 
+    /// <summary>
+    /// The versification of the Bible: how its chapters and verses are numbered, by the name that SWORD gives it ("KJV", "German", "Luther", "Catholic" ...). Bibles
+    /// with the same versification number their verses alike, and it is what tells where they differ (the Psalms, say, with the heading as verse 1 or not). Null when
+    /// it is not known. It is in the info.json that the import of a SWORD module writes (see Importer.FromSWORD).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] // the entries that have none are written as they were
+    public string? Versification { get; set; }
+
     string? languageCode = null;
 
     // Looking a language up goes through all the cultures of the system (several hundred): once for a language, not for every one of its (thousand) Bibles.
@@ -104,6 +112,7 @@ public class InstallableBook
         Name = source.Name;
         EnglishName = source.EnglishName;
         Image = source.Image;
+        Versification = source.Versification;
         Language = source.Language;
         languageCode = source.languageCode;
         LanguageEnglishName = source.LanguageEnglishName;
