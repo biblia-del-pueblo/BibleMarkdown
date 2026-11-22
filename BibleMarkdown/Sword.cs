@@ -370,7 +370,11 @@ public sealed class SwordModule
 
 		VersificationName = DeclaredVersification(conf.GetValueOrDefault("Versification"));
 		Versification = ResolveVersification(conf.GetValueOrDefault("Versification"));
+		Lang = conf.GetValueOrDefault("Lang")?.Trim();
 	}
+
+	/// <summary>The language that the .conf declares (<c>Lang</c>: a code such as "de" or "grc"), or null.</summary>
+	public string? Lang { get; }
 
 	/// <summary>
 	/// The versification that the module declares (Versification in its .conf, KJV when it has none), by the name of the table when it is a known one ("german" is

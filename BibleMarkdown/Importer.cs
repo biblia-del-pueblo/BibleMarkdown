@@ -26,6 +26,9 @@ public class Importer: WithTransform
     public bool LowercaseFirstWords { get; set; } = false;
     public bool Disabled { get; set; } = false;
 
+    /// <summary>The language that the source file declares (a code or a name: Zefania, the XML formats, the .conf of a SWORD module); <see cref="DetectLanguage"/> uses it first.</summary>
+    public string? DeclaredLanguage { get; set; }
+
     public virtual Importer All()
     {
         if (Disabled || !Directory.Exists(SourcePath)) return this;
@@ -48,7 +51,8 @@ public class Importer: WithTransform
         .ParallelVerses()
         .Outline()
         .PostprocessMarkdown()
-        .ImportInfo();
+        .ImportInfo()
+        .DetectLanguage();
     }
 
     public Importer PostprocessMarkdown()
@@ -127,9 +131,18 @@ public class Importer: WithTransform
     /// </summary>
     /// <returns>Whether the file was written.</returns>
     /// <exception cref="InvalidDataException">The info.json that is there is not valid JSON, or not an object (it is left as it is).</exception>
-    public static bool WriteInfoVersification(string folder, string versification)
+    public static bool WriteInfoVersification(string folder, string versification) =>
+        WriteInfoValues(folder, new[] { (nameof(InstallableBook.Versification), versification) }, onlyMissing: false);
+
+    /// <summary>
+    /// Sets string properties in the <see cref="InfoFileName"/> in <paramref name="folder"/> (a new file when there is none), as <see cref="WriteInfoVersification"/> does it:
+    /// under the spelling that the file has for a property, the others and their order kept, comments of the file lost, an invalid file left as it is. With
+    /// <paramref name="onlyMissing"/> a property that the file has with a value is not changed.
+    /// </summary>
+    /// <returns>Whether the file was written (it is not when it has all the values already).</returns>
+    /// <exception cref="InvalidDataException">The info.json that is there is not valid JSON, or not an object (it is left as it is).</exception>
+    public static bool WriteInfoValues(string folder, IEnumerable<(string Property, string Value)> values, bool onlyMissing)
     {
-        const string Property = nameof(InstallableBook.Versification);
         var file = Path.Combine(folder, InfoFileName);
         JsonObject info;
         bool exists = File.Exists(file);
@@ -149,10 +162,20 @@ public class Importer: WithTransform
         }
         else info = new JsonObject();
 
-        // The property as the file spells it (names are read in any case), so that it is not there twice.
-        var key = info.Select(pair => pair.Key).FirstOrDefault(name => string.Equals(name, Property, StringComparison.OrdinalIgnoreCase)) ?? Property;
-        if (exists && info[key] is JsonValue current && current.TryGetValue<string>(out var existing) && existing == versification) return false;
-        info[key] = versification;
+        bool changed = false;
+        foreach (var (property, value) in values)
+        {
+            // The property as the file spells it (names are read in any case), so that it is not there twice.
+            var key = info.Select(pair => pair.Key).FirstOrDefault(name => string.Equals(name, property, StringComparison.OrdinalIgnoreCase)) ?? property;
+            if (info[key] is JsonValue current && current.TryGetValue<string>(out var existing))
+            {
+                if (existing == value) continue;
+                if (onlyMissing && !string.IsNullOrWhiteSpace(existing)) continue;
+            }
+            info[key] = value;
+            changed = true;
+        }
+        if (!changed && exists) return false;
 
         Directory.CreateDirectory(folder);
         using var stream = new MemoryStream();
@@ -214,6 +237,72 @@ public class Importer: WithTransform
                 books.Select(b => new XElement("BOOK", new XAttribute("bnumber", b.Number), new XAttribute("bshort", Abbreviate(local[b.Number], 3)), local[b.Number]))));
         xml.Save(file);
         LogFile(file);
+    }
+
+    /// <summary>
+    /// Finds out the language of the Bible that was imported, when its <see cref="InfoFileName"/> does not have one, and writes it there (Language, LanguageEnglishName and
+    /// LanguageCode): the language that the source declared (<see cref="DeclaredLanguage"/>), else the one that its title names ("Spanish Reina-Valera"), else the one that
+    /// its text is in (see <see cref="LanguageDetector"/>). A language that is declared but not known is written as it is. Nothing is written when none is found.
+    /// </summary>
+    public Importer DetectLanguage()
+    {
+        if (Disabled || !Directory.Exists(ProjectPath)) return this;
+        var books = Directory.EnumerateFiles(ProjectPath, "*.md")
+            .Where(file => Regex.IsMatch(Path.GetFileName(file), "^[0-9.]+-")).ToList();
+        if (books.Count == 0) return this;
+
+        InstallableBook? info;
+        try { info = ReadInfo(ProjectPath); }
+        catch (InvalidDataException ex) { Log($"The language was not looked for: {ex.Message}"); return this; }
+        if (!string.IsNullOrWhiteSpace(info?.Language)) return this;
+
+        // What the source declares is trusted, also when it is a language that is not known (Latin, say): the title and the text are only looked at when it says nothing.
+        var language = LanguageDetector.Normalize(DeclaredLanguage);
+        var by = "declared by the source";
+        bool declared = !string.IsNullOrWhiteSpace(DeclaredLanguage);
+        if (language == null && !declared && LanguageDetector.FromName(info?.EnglishName ?? info?.Name) is { } named) { language = named; by = "named by the title"; }
+        if (language == null && !declared && LanguageDetector.FromText(LanguageSample(books)) is { } detected) { language = detected; by = "found in the text"; }
+
+        try
+        {
+            if (language != null)
+            {
+                if (WriteInfoValues(ProjectPath, new[]
+                {
+                    (nameof(InstallableBook.Language), language.NativeName),
+                    (nameof(InstallableBook.LanguageEnglishName), language.EnglishName),
+                    (nameof(InstallableBook.LanguageCode), language.Code),
+                }, onlyMissing: true)) LogFile(Path.Combine(ProjectPath, InfoFileName));
+                Log($"Language: {language.EnglishName} ({language.Code}), {by}.");
+            }
+            else if (declared)
+            {
+                if (WriteInfoValues(ProjectPath, new[] { (nameof(InstallableBook.Language), DeclaredLanguage!.Trim()) }, onlyMissing: true)) LogFile(Path.Combine(ProjectPath, InfoFileName));
+                Log($"Language: {DeclaredLanguage!.Trim()}, declared by the source (not one that is known).");
+            }
+            else Log("The language of the Bible was not found.");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Log($"The language was not written to {InfoFileName}: {ex.Message}");
+        }
+        return this;
+    }
+
+    /// <summary>
+    /// Some text of the Bible to tell its language from: the middle of its two largest books (the beginning has titles and names), without the verse numbers and the markup.
+    /// </summary>
+    static string LanguageSample(IEnumerable<string> books)
+    {
+        var sample = new StringBuilder();
+        foreach (var file in books.OrderByDescending(f => new FileInfo(f).Length).Take(2))
+        {
+            var text = File.ReadAllText(file, Encoding.UTF8);
+            text = Regex.Replace(text, @"\{[^}]*\}|\^\d+\^|@\d+|^#.*$|\[\^[^\]]*\]", " ", RegexOptions.Multiline);
+            int start = Math.Min(text.Length / 3, 20000), length = Math.Min(30000, text.Length - start);
+            sample.Append(text, start, Math.Max(0, length)).Append('\n');
+        }
+        return sample.ToString();
     }
 
     public Importer ImportBookNames()
@@ -736,7 +825,8 @@ public class Importer: WithTransform
                     if ((int?)book.Attribute("bnumber") is int number && (string?)book.Attribute("bname") is { Length: > 0 } bname) local[number] = bname;
                 if (root.Elements("BIBLEBOOK").Any())
                 {
-                    WriteImportedInfo(Info("title") ?? (string?)root.Attribute("biblename"), language: Info("language"));
+                    DeclaredLanguage ??= Info("language");
+                    WriteImportedInfo(Info("title") ?? (string?)root.Attribute("biblename"));
                     WriteImportedBooknames(Info("language"), local.Count > 0 ? local : null);
                 }
             }
@@ -813,7 +903,8 @@ public class Importer: WithTransform
                 if (booknumber > 1)
                 {
                     var title = (string?)root.Attribute("translation") ?? (string?)root.Attribute("name") ?? Path.GetFileNameWithoutExtension(source);
-                    WriteImportedInfo(title, language: (string?)root.Attribute("language"));
+                    DeclaredLanguage ??= (string?)root.Attribute("language");
+                    WriteImportedInfo(title);
                     WriteImportedBooknames((string?)root.Attribute("language"),
                         root.Elements("b").Select((b, i) => (Number: i + 1, Name: (string?)b.Attribute("n")))
                             .Where(b => !string.IsNullOrWhiteSpace(b.Name)).ToDictionary(b => b.Number, b => b.Name!));
@@ -887,7 +978,8 @@ public class Importer: WithTransform
             if (Imported)
             {
                 // the file has only book numbers: booknames.xml gets the English names, the language is not in the file
-                WriteImportedInfo((string?)root.Attribute("translation") ?? Path.GetFileNameWithoutExtension(source), language: (string?)root.Attribute("language"));
+                DeclaredLanguage ??= (string?)root.Attribute("language");
+                WriteImportedInfo((string?)root.Attribute("translation") ?? Path.GetFileNameWithoutExtension(source));
                 WriteImportedBooknames(null, null);
             }
         }
@@ -986,6 +1078,7 @@ public class Importer: WithTransform
             // module does not fit its table. An info.json that is not valid is left as it is: the books are imported, only this is not written.
             if (booksWritten)
             {
+                DeclaredLanguage ??= module.Lang;
                 try
                 {
                     if (WriteInfoVersification(ProjectPath, module.VersificationName)) LogFile(Path.Combine(ProjectPath, InfoFileName));
