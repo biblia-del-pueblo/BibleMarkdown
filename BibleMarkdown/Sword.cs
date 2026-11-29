@@ -808,6 +808,9 @@ public static class SwordMarkup
 		public string Mark = "";                           // q: the quotation mark that was opened
 	}
 
+	/// <summary>The end of a words of Jesus span that is directly followed by a word, a number or another span (not by punctuation, a note or a closing mark).</summary>
+	static readonly Regex WjSpaceRx = new(@"\]\{\.wj\}(?=[\p{L}\p{N}\[*(])", RegexOptions.Compiled);
+
 	static SwordVerse FromOsis(string raw, Func<string> nextLabel, bool strongs)
 	{
 		var verse = new SwordVerse();
@@ -1007,7 +1010,8 @@ public static class SwordMarkup
 			sb.Append(content);
 		}
 
-		verse.Text = Clean(sb.ToString());
+		// Some modules (the Open English Bible) put the text right after the end of the words of Jesus: a space is needed, or the words run together.
+		verse.Text = WjSpaceRx.Replace(Clean(sb.ToString()), "$0 ");
 		verse.ParagraphAfter = paragraph; // a marker after the last text was not written: the next verse starts a paragraph
 		return verse;
 	}

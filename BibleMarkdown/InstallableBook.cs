@@ -174,6 +174,40 @@ public class InstallableBook
         });
     }
 
+    /// <summary>
+    /// Searches the verses of the Bible with a regular expression (no index: every verse is looked at), in the order of the Bible, the matches in bold.
+    /// The footnotes are not searched. A pattern that takes too long raises a <see cref="System.Text.RegularExpressions.RegexMatchTimeoutException"/>.
+    /// </summary>
+    public async Task<List<SearchResult>> SearchRegex(System.Text.RegularExpressions.Regex pattern, int limit = 200)
+    {
+        return await Task.Run(() =>
+        {
+            if (Books.Count == 0)
+            {
+                var books = OpenFrom(ConfigPath).Books;
+                foreach (var book in books) book.BookText = this;
+                Books = books;
+            }
+            var results = new List<SearchResult>();
+            foreach (var book in Books.Where(b => b.IsBible))
+                foreach (var (chapter, verse, text) in BibleMarkdown.WordIndex.Verses(book.Markdown))
+                {
+                    var plain = BibleMarkdown.WordIndex.WithoutFootnotes(text);
+                    var matches = pattern.Matches(plain).Where(m => m.Length > 0).ToList();
+                    if (matches.Count == 0) continue;
+                    var sb = new System.Text.StringBuilder(plain);
+                    foreach (var m in Enumerable.Reverse(matches)) // from the end: the places stay valid
+                    {
+                        sb.Insert(m.Index + m.Length, "**");
+                        sb.Insert(m.Index, "**");
+                    }
+                    results.Add(new SearchResult(new VersePosition { Book = book, Chapter = chapter, Verse = verse }, matches.Count, sb.ToString()));
+                    if (limit > 0 && results.Count >= limit) return results;
+                }
+            return results;
+        });
+    }
+
     /// <summary>The words of the Bible that start with <paramref name="fragment"/>, with how many times each occurs (see <see cref="BibleMarkdown.WordIndex.WordsContaining"/>).</summary>
     public async Task<List<(string Word, int Count)>> WordsContaining(string fragment, int limit = 50)
     {

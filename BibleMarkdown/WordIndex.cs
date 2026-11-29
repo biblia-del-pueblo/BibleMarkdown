@@ -112,6 +112,56 @@ public static class WordIndex
         }
     }
 
+    /// <summary>
+    /// Replaces what <paramref name="pattern"/> matches in the verses of the markdown of a book (not in the chapter and verse markers, titles or footnotes: the text of the footnotes
+    /// stays as it is). Returns the new markdown; <paramref name="count"/> is the number of replacements.
+    /// </summary>
+    public static string ReplaceInVerses(string markdown, Regex pattern, string replacement, out int count) =>
+        ReplaceInVerses(markdown, pattern, replacement, null, out count);
+
+    /// <summary>As above, but in one verse only (its chapter and number) when <paramref name="only"/> is given.</summary>
+    public static string ReplaceInVerses(string markdown, Regex pattern, string replacement, (int Chapter, int Verse)? only, out int count)
+    {
+        if (only is { } one)
+        {
+            // the body of the chapter is the place to look in; the rest of the book stays as it is
+            foreach (Match chapter in Chapters.Matches(markdown))
+            {
+                if (int.Parse(chapter.Groups["chno"].Value) != one.Chapter) continue;
+                var body = chapter.Groups["chbody"];
+                var changed = ReplaceInVerses(body.Value, pattern, replacement, one.Verse, out count);
+                return markdown[..body.Index] + changed + markdown[(body.Index + body.Length)..];
+            }
+            count = 0;
+            return markdown;
+        }
+        return ReplaceInVerses(markdown, pattern, replacement, 0, out count);
+    }
+
+    private static string ReplaceInVerses(string markdown, Regex pattern, string replacement, int verseNumber, out int count)
+    {
+        int replaced = 0;
+        var footnote = new Regex(@"\^(?:[a-zA-Z]+\^)?\[" + Balanced + @"\]|\^[a-zA-Z]+\^");
+        var result = VerseRx.Replace(markdown, verse =>
+        {
+            if (verseNumber != 0 && int.Parse(verse.Groups["verseno"].Value) != verseNumber) return verse.Value;
+            var body = verse.Groups["versebody"].Value;
+            var sb = new StringBuilder();
+            int at = 0;
+            string Part(string text) => pattern.Replace(text, m => { replaced++; return m.Result(replacement); });
+            foreach (Match note in footnote.Matches(body))
+            {
+                sb.Append(Part(body[at..note.Index])).Append(note.Value);
+                at = note.Index + note.Length;
+            }
+            sb.Append(Part(body[at..]));
+            var bodyGroup = verse.Groups["versebody"];
+            return verse.Value[..(bodyGroup.Index - verse.Index)] + sb;
+        });
+        count = replaced;
+        return result;
+    }
+
     // ---- Words ---------------------------------------------------------------------------------------
 
     // What is in the markdown of a verse that is not a word: footnotes and their markers, the "{.wj}" of a style, the

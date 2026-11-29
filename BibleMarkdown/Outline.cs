@@ -285,7 +285,7 @@ public class  Outline: List<OutlineItem>
                 null;
         string mapfile;
         if (map == "") mapfile = map = Path.ChangeExtension(filename, ".map.md");
-        else mapfile = $"{map}.map.md";
+        else mapfile = VerseMaps.MapFile(map);
         var footnoteMapFile = Path.Combine(Path.GetDirectoryName(filename), "footnotes.map.md");
 
         Append |= Regex.IsMatch(frame, @"(//|/\*)!append\.*?($|\*/|\r?\n)", RegexOptions.Singleline);
@@ -406,7 +406,7 @@ public class  Outline: List<OutlineItem>
         {
             var map = (string)frame.Attribute("Map");
             if (map == "") map = Path.ChangeExtension(filename, ".map.md");
-            var mapfile = $"{map}.map.md";
+            var mapfile = VerseMaps.MapFile(map);
             if (Regex.IsMatch(mapfile, @"^(?!/|[A-Z]:\\)")) mapfile = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(mapfile), mapfile));
             if (File.Exists(mapfile))
             {

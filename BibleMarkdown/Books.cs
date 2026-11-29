@@ -200,7 +200,7 @@ public class ParallelVerses : List<ParallelVerse>
         {
             var map = (string)xml.Attribute("Map");
             if (map == "") map = Path.ChangeExtension(linklistfile, ".map.md");
-            var mapfile = $"{map}.map.md";
+            var mapfile = VerseMaps.MapFile(map);
             if (Regex.IsMatch(mapfile, @"^(?!/|[A-Z]:\\)")) mapfile = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(mapfile), mapfile));
             if (File.Exists(mapfile))
             {
@@ -331,11 +331,86 @@ public class VerseMaps : Dictionary<string, SortedList<Location, Location>>
 		}
 	}
 
+	/// <summary>The file of a map named in a document: a Paratext versification file (.vrs) is used as it is, any other name is a Bible Markdown map (name.map.md).</summary>
+	public static string MapFile(string map) =>
+		map.EndsWith(".vrs", StringComparison.OrdinalIgnoreCase) ? map : $"{map}.map.md";
+
+	public static bool IsVrs(string file) => file.EndsWith(".vrs", StringComparison.OrdinalIgnoreCase);
+
+	static readonly Regex VrsMapping = new(
+		@"^(?<b1>[1-3A-Z][A-Z0-9]{2})\s+(?<c1>\d+):(?<v1>\d+)[a-z]?(?:-(?:(?<ce1>\d+):)?(?<ve1>\d+)[a-z]?)?\s*=\s*" +
+		@"(?<b2>[1-3A-Z][A-Z0-9]{2})\s+(?<c2>\d+):(?<v2>\d+)[a-z]?(?:-(?:(?<ce2>\d+):)?(?<ve2>\d+)[a-z]?)?\s*$",
+		RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+	/// <summary>
+	/// Reads a Paratext versification file (.vrs). Its mapping lines "GEN 31:55 = GEN 32:1" and "PSA 3:1-8 = PSA 3:2-9" say which verse of the standard
+	/// versification a verse of this one is, which is the direction of the Bible Markdown maps (from => to). The lines with the verse counts of the chapters,
+	/// the comments and the lines that omit or add verses are not mappings and are skipped. The mappings of a verse into another book are not possible in a map
+	/// and are logged.
+	/// </summary>
+	VerseMaps ImportVrs(string src)
+	{
+		var unknown = new HashSet<string>();
+		var perBook = new Dictionary<Book, SortedDictionary<(int Chapter, int Verse), (int Chapter, int Verse)>>();
+		foreach (var line in src.Split('\n'))
+		{
+			var m = VrsMapping.Match(line.Trim());
+			if (!m.Success) continue;
+
+			var id1 = m.Groups["b1"].Value.ToUpperInvariant();
+			var id2 = m.Groups["b2"].Value.ToUpperInvariant();
+			var number = Array.IndexOf(Importer.UsfmBookIds, id1) + 1;
+			var book = number > 0 ? Books[Language, number] : null;
+			if (book == null)
+			{
+				if (unknown.Add(id1)) Log($"Warning: The book {id1} of the versification file is not known and is skipped.");
+				continue;
+			}
+			if (id1 != id2)
+			{
+				Log($"Warning: The mapping {line.Trim()} goes to another book and is skipped.");
+				continue;
+			}
+
+			int c1 = int.Parse(m.Groups["c1"].Value), v1 = int.Parse(m.Groups["v1"].Value);
+			int c2 = int.Parse(m.Groups["c2"].Value), v2 = int.Parse(m.Groups["v2"].Value);
+			// the verses of the left range; a range across chapters (rare) is not expanded: only the first chapter of it is
+			int count = m.Groups["ve1"].Success && (!m.Groups["ce1"].Success || int.Parse(m.Groups["ce1"].Value) == c1) ? Math.Max(1, int.Parse(m.Groups["ve1"].Value) - v1 + 1) : 1;
+			int rightCount = m.Groups["ve2"].Success && (!m.Groups["ce2"].Success || int.Parse(m.Groups["ce2"].Value) == c2) ? Math.Max(1, int.Parse(m.Groups["ve2"].Value) - v2 + 1) : 1;
+
+			if (!perBook.TryGetValue(book, out var entries)) perBook[book] = entries = new();
+			// verse by verse; when several verses are one on the right, the surplus ones go to the last of them
+			for (int i = 0; i < count; i++) entries[(c1, v1 + i)] = (c2, v2 + Math.Min(i, rightCount - 1));
+		}
+
+		foreach (var (book, entries) in perBook)
+		{
+			// A map shifts all verses after a key by the same distance until the next key: where a run of mapped verses ends, the verse after it
+			// maps to itself (unless it has a mapping of its own).
+			foreach (var (from, to) in entries.ToArray())
+			{
+				var next = (from.Chapter, from.Verse + 1);
+				if (from != to && !entries.ContainsKey(next)) entries[next] = next;
+			}
+			var list = new SortedList<Location, Location>();
+			foreach (var (from, to) in entries)
+			{
+				list.Add(
+					new Location { Book = book, Chapter = from.Chapter, Verse = from.Verse },
+					new Location { Book = book, Chapter = to.Chapter, Verse = to.Verse });
+			}
+			if (list.Count > 0) Add(book.Name, list);
+		}
+		return this;
+	}
+
 	public VerseMaps? Import(string? mapfile)
 	{
 		if (mapfile == null || !File.Exists(mapfile)) return null;
 
 		Clear();
+
+		if (IsVrs(mapfile)) return ImportVrs(File.ReadAllText(mapfile));
 
 		var src = File.ReadAllText(mapfile);
 		var books = Regex.Matches(src, @"(?<=^|\n)#\s+(?<book>.*?)[ \t]*\r?\n(?<map>.*?)(?=\r?\n#\s)", RegexOptions.Singleline)
