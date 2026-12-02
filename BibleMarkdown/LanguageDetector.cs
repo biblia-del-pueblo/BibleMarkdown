@@ -39,6 +39,9 @@ public static class LanguageDetector
         new("sd", "Sindhi", "سنڌي"), new("lo", "Lao", "ລາວ"), new("my", "Burmese", "မြန်မာ"), new("ms", "Malay", "Bahasa Melayu"),
         new("tpi", "Tok Pisin", "Tok Pisin"), new("ho", "Hiri Motu", "Hiri Motu"), new("ti", "Tigrinya", "ትግርኛ"), new("am", "Amharic", "አማርኛ"),
         new("om", "Oromo", "Afaan Oromoo"), new("mk", "Macedonian", "Македонски"), new("sl", "Slovenian", "Slovenščina"),
+        new("be", "Belarusian", "Беларуская"), new("uk", "Ukrainian", "Українська"),
+        new("lt", "Lithuanian", "Lietuvių"), new("et", "Estonian", "Eesti"), new("lv", "Latvian", "Latviešu"),
+        new("is", "Icelandic", "Íslenska"), new("kl", "Greenlandic", "Kalaallisut"),
     ];
 
     static readonly Dictionary<string, Language> ByCode = Languages.ToDictionary(l => l.Code, StringComparer.OrdinalIgnoreCase);
@@ -61,6 +64,9 @@ public static class LanguageDetector
         ("tg", ["Tgk", "Taj", "Tajiki"]), ("ky", ["Kir", "Kirghiz"]), ("sd", ["Snd"]), ("lo", ["Lao"]), ("my", ["Mya", "Bur", "Myanmar"]),
         ("ms", ["Msa", "May", "Bahasa Malaysia"]), ("ho", ["Hmo"]), ("ti", ["Tir", "Tigrigna"]), ("am", ["Amh"]), ("om", ["Orm", "Oromiffa"]),
         ("mk", ["Mkd", "Mac"]), ("sl", ["Slv", "Slovene", "Slovenski"]),
+        ("be", ["Bel", "Bie", "Byelorussian", "Belarussian", "Belorussian"]), ("uk", ["Ukr", "Ukraine", "Ukrainian"]),
+        ("lt", ["Lit", "Lith", "Lietuva", "Lithuania"]), ("et", ["Est", "Eesti", "Estonia"]), ("lv", ["Lav", "Lat", "Latvija", "Latvia", "Lettish"]),
+        ("is", ["Isl", "Ice", "Icelandic", "Ísland"]), ("kl", ["Kal", "Kalaallisut", "Greenland", "Grønlandsk", "Greenlandic"]),
     ];
 
     static readonly Dictionary<string, Language> ByAlias = BuildAliases();
@@ -184,12 +190,19 @@ public static class LanguageDetector
         ["sr"] = Words("i je u se na da su ne za s od koji koja koje šta ko će kao ali biti bio sam si smo ste ga ih mu mi ti"),
         ["ro"] = Words("și de în a la cu nu să pe este un o care că se din mai pentru dar ca el ea ei eu tu noi voi lui sale lor fost"),
         ["sq"] = Words("e të dhe i në për që nuk se me një është ka u nga si ai ajo ata unë ti ne ju do por ishte kanë"),
+        ["lt"] = Words("ir kad yra tai jis ji su kaip bet į iš ne taip savo jų mes jūs aš tu buvo būti nuo apie jo jos po kuris"),
+        ["et"] = Words("ja on ei see et ta oli kui ka aga mis ma sa me te nad kes mida selle kõik oma siis nii või kuid ning ole"),
+        ["lv"] = Words("un ir ka tas kas es tu mēs jūs viņš viņa bet kā no uz par ar bija nav arī lai tā savu tie"),
+        ["is"] = Words("og að er í á ég það ekki sem en við hann hún þú til með var hafa þeir um var þá fyrir svo þessi"),
+        ["kl"] = Words("aamma una taanna tassa ilaanni naak imaq uanga illit uagut ilissi taakku inuit"),
         ["tr"] = Words("ve bir bu da de için ile o ne ki ben sen biz siz çok daha gibi ama ya mi olarak var yok her kendi onun sonra"),
         ["id"] = Words("yang dan di dengan untuk dari pada itu ini dia akan tidak ke dalam adalah ada mereka kamu aku kami kita telah oleh juga atau karena"),
         ["fil"] = Words("ang ng sa na at ay mga ko mo siya ito niya kayo sila namin nila para si ni kay hindi ako ka isang"),
         ["vi"] = Words("và của là những có không một được trong cho các này người với đã để tôi ông anh chúng ta họ khi mà như"),
         // Cyrillic
         ["ru"] = Words("и в не на что он с как а то все она так его но да ты к у же вы за бы по только ее мне было вот от меня еще нет о из ему теперь когда"),
+        ["uk"] = Words("і в не на що він з як а то все вона так його але так ти до у же ви за би по тільки її мені було ось від мене ще ні про із йому тепер коли та й є це"),
+        ["be"] = Words("і ў не на што ён з як а то усё яна так яго але так ты да у жа вы за бы па толькі яе мне было вось ад мяне яшчэ не пра з яму цяпер калі ды гэта"),
         ["bg"] = Words("и на да се в че не от за с е той тя то ще са като но по му ги ми си тя при бе беше"),
         ["sr-Cyrl"] = Words("и је у се на да су не за с од који која које шта ће као али бити био сам си смо сте га их му ми ти"),
         ["mn"] = Words("ба нь нь бол болно юм байна нэг тэр энэ хүн бид та би өөр дээр гэж мөн"),
@@ -270,8 +283,10 @@ public static class LanguageDetector
         // Letters of one language: ы э ё Russian; ђ ћ џ Serbian (љ њ also Macedonian); ө ү Mongolian.
         if (Count(text, "ђћџ") >= 3) return ByCode["sr-Cyrl"];
         if (Count(text, "өү") >= 5) return ByCode["mn"];
+        if (Count(text, "іїєґ") >= 5 && Count(text, "ў") < 3) return Count(text, "їєґ") >= 2 ? ByCode["uk"] : ByWords(text, ["uk", "be"]);
+        if (Count(text, "ў") >= 3) return ByCode["be"];
         if (Count(text, "ыэё") >= 5) return ByCode["ru"];
-        return ByWords(text, ["ru", "bg", "sr-Cyrl", "mn"]);
+        return ByWords(text, ["ru", "uk", "be", "bg", "sr-Cyrl", "mn"]);
     }
 
     /// <summary>The language whose frequent words are the most of the words of the text; null when there are too few words, or the best is not clearly ahead.</summary>
