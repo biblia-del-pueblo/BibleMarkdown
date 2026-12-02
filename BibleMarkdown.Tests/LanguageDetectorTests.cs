@@ -16,6 +16,8 @@ public sealed class LanguageDetectorTests
     [InlineData("ru"), InlineData("si"), InlineData("sk"), InlineData("sq"), InlineData("sr"), InlineData("sr-Cyrl"), InlineData("sv"), InlineData("th"), InlineData("tr"), InlineData("ur")]
     [InlineData("vi"), InlineData("zh-Hans"), InlineData("zh-Hant")]
     [InlineData("bn"), InlineData("ta"), InlineData("te"), InlineData("mr"), InlineData("gu"), InlineData("kn"), InlineData("ml"), InlineData("pa"), InlineData("or")]
+    [InlineData("ka"), InlineData("az"), InlineData("tk"), InlineData("uz"), InlineData("kk"), InlineData("tg"), InlineData("ky"), InlineData("sd"), InlineData("lo"), InlineData("my")]
+    [InlineData("ms"), InlineData("tpi"), InlineData("ho"), InlineData("ti"), InlineData("am"), InlineData("om"), InlineData("mk"), InlineData("sl")]
     public void EveryLanguageOfTheInterfaceAndTheHyphenationIsKnown(string code)
     {
         var language = LanguageDetector.Normalize(code);

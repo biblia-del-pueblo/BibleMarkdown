@@ -34,7 +34,11 @@ public static class LanguageDetector
         new("hy", "Armenian", "Հայերեն"), new("ja", "Japanese", "日本語"), new("ko", "Korean", "한국어"), new("zh-Hans", "Chinese (Simplified)", "简体中文"),
         new("zh-Hant", "Chinese (Traditional)", "繁體中文"), new("vi", "Vietnamese", "Tiếng Việt"), new("id", "Indonesian", "Bahasa Indonesia"),
         new("fil", "Filipino", "Filipino"), new("tr", "Turkish", "Türkçe"), new("hu", "Hungarian", "Magyar"), new("ro", "Romanian", "Română"),
-        new("sq", "Albanian", "Shqip"),
+        new("sq", "Albanian", "Shqip"), new("ka", "Georgian", "ქართული"), new("az", "Azerbaijani", "Azərbaycanca"), new("tk", "Turkmen", "Türkmençe"),
+        new("uz", "Uzbek", "Oʻzbekcha"), new("kk", "Kazakh", "Қазақша"), new("tg", "Tajik", "Тоҷикӣ"), new("ky", "Kyrgyz", "Кыргызча"),
+        new("sd", "Sindhi", "سنڌي"), new("lo", "Lao", "ລາວ"), new("my", "Burmese", "မြန်မာ"), new("ms", "Malay", "Bahasa Melayu"),
+        new("tpi", "Tok Pisin", "Tok Pisin"), new("ho", "Hiri Motu", "Hiri Motu"), new("ti", "Tigrinya", "ትግርኛ"), new("am", "Amharic", "አማርኛ"),
+        new("om", "Oromo", "Afaan Oromoo"), new("mk", "Macedonian", "Македонски"), new("sl", "Slovenian", "Slovenščina"),
     ];
 
     static readonly Dictionary<string, Language> ByCode = Languages.ToDictionary(l => l.Code, StringComparer.OrdinalIgnoreCase);
@@ -53,6 +57,10 @@ public static class LanguageDetector
         ("ja", ["Jpn"]), ("ko", ["Kor"]), ("zh-Hans", ["Zh", "Zho", "Chi", "Chinese", "Mandarin", "中文", "简体", "zh-CN", "zh-SG"]), ("zh-Hant", ["繁體", "繁体", "zh-TW", "zh-HK", "Traditional Chinese"]),
         ("vi", ["Vie", "Tiếng Việt", "Tieng Viet"]), ("id", ["Ind", "Indonesia", "Bahasa"]), ("fil", ["Tgl", "Tagalog", "Pilipino"]), ("tr", ["Tur"]),
         ("hu", ["Hun"]), ("ro", ["Ron", "Rum", "Romanian", "Moldavian"]), ("sq", ["Sqi", "Alb", "Shqiptar"]), ("en", ["Eng"]),
+        ("ka", ["Kat", "Geo", "Georgian"]), ("az", ["Aze", "Azeri", "Azərbaycan"]), ("tk", ["Tuk", "Türkmen"]), ("uz", ["Uzb", "Özbek", "Uzbek"]), ("kk", ["Kaz", "Qazaq"]),
+        ("tg", ["Tgk", "Taj", "Tajiki"]), ("ky", ["Kir", "Kirghiz"]), ("sd", ["Snd"]), ("lo", ["Lao"]), ("my", ["Mya", "Bur", "Myanmar"]),
+        ("ms", ["Msa", "May", "Bahasa Malaysia"]), ("ho", ["Hmo"]), ("ti", ["Tir", "Tigrigna"]), ("am", ["Amh"]), ("om", ["Orm", "Oromiffa"]),
+        ("mk", ["Mkd", "Mac"]), ("sl", ["Slv", "Slovene", "Slovenski"]),
     ];
 
     static readonly Dictionary<string, Language> ByAlias = BuildAliases();
@@ -128,6 +136,10 @@ public static class LanguageDetector
         (c => c is >= '԰' and <= '֏', "hy"),
         (c => c is >= '฀' and <= '๿', "th"),
         (c => c is >= 'ក' and <= '៿', "km"),
+        (c => c is >= 'Ⴀ' and <= 'ჿ' or >= 'Ა' and <= 'Ჿ', "ka"),
+        (c => c is >= '຀' and <= '໿', "lo"),
+        (c => c is >= 'က' and <= '႟', "my"),
+        (c => c is >= 'ሀ' and <= '፿', "am"),
         (c => c is >= '඀' and <= '෿', "si"),
         (c => c is >= 'ঀ' and <= '৿', "bn"),
         (c => c is >= '஀' and <= '௿', "ta"),
