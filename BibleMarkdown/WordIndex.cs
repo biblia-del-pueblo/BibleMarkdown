@@ -236,7 +236,13 @@ public static class WordIndex
     /// <returns>The number of words in the index.</returns>
     /// <param name="culture">The name of the culture (such as "he" or "de-CH") whose rules compare the words in the database; the
     /// invariant culture if null or unknown. It is kept in the file, so the index is read the same on every machine.</param>
-    public static int Create(string mdpath, string? culture = null)
+    public static int Create(string mdpath, string? culture = null) => CreateAsync(mdpath, culture).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// <see cref="Create"/> that calls <paramref name="pause"/> after every book and every slice of the entries that are written, so that the
+    /// single thread of the browser can return to the page now and then. Without <paramref name="pause"/> it never yields.
+    /// </summary>
+    public static async Task<int> CreateAsync(string mdpath, string? culture = null, Func<Task>? pause = null)
     {
         // fallback for ancient hebrew & ancient greek
         if (culture == "hbo") culture = "he";
@@ -281,9 +287,14 @@ public static class WordIndex
                     count++;
                 }
             }
+            if (pause != null) await pause();
         }
 
-        words.InsertBulk(places.Select(p => new BsonDocument { ["_id"] = p.Key, ["Places"] = WordPlace.Encode(p.Value) }), 2000);
+        foreach (var slice in places.Chunk(2000))
+        {
+            words.InsertBulk(slice.Select(p => new BsonDocument { ["_id"] = p.Key, ["Places"] = WordPlace.Encode(p.Value) }), 2000);
+            if (pause != null) await pause();
+        }
         return count;
     }
 

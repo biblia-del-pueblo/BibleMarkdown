@@ -23,6 +23,15 @@ namespace BibleMarkdown
             LogFile(Path.Combine(ProjectPath, WordIndex.FileName), $"Created, {indexSize} words,");
             return indexSize;
         }
+
+        /// <summary><see cref="Create"/> that calls <paramref name="pause"/> between the steps (see <see cref="WordIndex.CreateAsync"/>).</summary>
+        public async Task<int> CreateAsync(string? culture = null, Func<Task>? pause = null)
+        {
+            Log("Create the word index");
+            var indexSize = await WordIndex.CreateAsync(ProjectPath, culture, pause);
+            LogFile(Path.Combine(ProjectPath, WordIndex.FileName), $"Created, {indexSize} words,");
+            return indexSize;
+        }
         public List<WordHit> Search(IReadOnlyList<string> terms, int limit)
         {
             return WordIndex.Search(Path.Combine(ProjectPath, WordIndex.FileName), terms, limit);

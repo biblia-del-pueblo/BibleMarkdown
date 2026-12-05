@@ -55,7 +55,10 @@ public class Importer: WithTransform
         .DetectLanguage();
     }
 
-    public Importer PostprocessMarkdown()
+    public Importer PostprocessMarkdown() => PostprocessMarkdownAsync().GetAwaiter().GetResult();
+
+    /// <summary><see cref="PostprocessMarkdown"/> that calls <paramref name="pause"/> after every file (see <see cref="FromSWORDAsync"/>).</summary>
+    public async Task<Importer> PostprocessMarkdownAsync(Func<Task>? pause = null)
     {
         if (Disabled || Postprocess == null) return this;
 
@@ -71,6 +74,7 @@ public class Importer: WithTransform
                 var text = File.ReadAllText(file);
                 text = Postprocess(text);
                 File.WriteAllText(file, text);
+                if (pause != null) await pause();
             }
         }
         return this;
@@ -999,7 +1003,13 @@ public class Importer: WithTransform
     /// module and written to booknames.xml in the src folder (an existing file is kept), and the books are named by
     /// them. A book whose heading has no usable name keeps its English name.
     /// </summary>
-    public Importer FromSWORD(bool importBooknames = false)
+    public Importer FromSWORD(bool importBooknames = false) => FromSWORDAsync(importBooknames).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// <see cref="FromSWORD"/> that calls <paramref name="pause"/> after every book. The browser has a single thread, so the page
+    /// only stays responsive if the import returns to it now and then (pass a delay there). Without <paramref name="pause"/> it never yields.
+    /// </summary>
+    public async Task<Importer> FromSWORDAsync(bool importBooknames = false, Func<Task>? pause = null)
     {
         if (Disabled || !Directory.Exists(SourcePath)) return this;
 
@@ -1071,6 +1081,7 @@ public class Importer: WithTransform
                 Imported = true;
                 booksWritten = true;
                 LogFile(md);
+                if (pause != null) await pause();
             }
 
             // The versification that the module declares goes into the info.json of the Bible (see InstallableBook.Versification), next to its books: how it numbers its
@@ -1438,7 +1449,8 @@ public class Importer: WithTransform
                 foreach (var srcfile in mdfiles)
                 {
 
-                    File.SetLastWriteTimeUtc(srcfile, DateTime.Now);
+                    // Setting the time of a file aborts the whole .NET runtime in the browser (Aborted(Assertion failed)).
+                    if (!OperatingSystem.IsBrowser()) File.SetLastWriteTimeUtc(srcfile, DateTime.Now);
                     var src = File.ReadAllText(srcfile);
 
                     var modsrc = items.Apply(src, srcfile);
